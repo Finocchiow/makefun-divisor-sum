@@ -11,7 +11,7 @@ the batch so repeated numbers or shared factors are factored once.
 """
 
 import sys
-from math import gcd
+from math import gcd, isqrt
 
 # Deterministic Miller-Rabin bases for n < 2^64.
 _BASES = (2, 325, 9375, 28178, 450775, 9780504, 1795265022)
@@ -89,11 +89,11 @@ def _pollard_brent(n):
 
     while True:
         y = rnd() % n
-        c = rnd() % (n - 1) + 1
+        c = rnd() % (n - 3) + 1  # avoid degenerate c = 0 and c = n - 2
         m = 128
         g = r = q = 1
         x = ys = 0
-        while g == 1:
+        while g == 1 and r <= 1 << 22:  # restart budget per seed
             x = y
             for _ in range(r):
                 y = (y * y + c) % n
@@ -165,6 +165,11 @@ def factorize(n):
             result[x] = result.get(x, 0) + 1
             _cache[x] = {x: 1}
             continue
+        root = isqrt(x)
+        if root * root == x:
+            stack.append(root)
+            stack.append(root)
+            continue
         # Pollard p-1 then Williams p+1 stage 1 before rho (see above):
         # each catches a different smoothness condition on a factor.
         d = gcd(pow(2, _PM1_EXP, x) - 1, x)
@@ -179,6 +184,8 @@ def factorize(n):
 
 
 def divisor_sum(n):
+    if n <= 0:
+        return 0  # outside the spec (X >= 2); never loop or crash
     total = 1
     for p, e in factorize(n).items():
         # 1 + p + ... + p^e, computed without floating point.
@@ -190,31 +197,33 @@ def solve(data):
     nums = list(map(int, data.split()))
     if not nums:
         return ""
-    n = nums[0]
-    values = nums[1 : 1 + n]
-    # Tolerate input without the leading count.
-    if len(values) < n:
-        values = nums
+    # The first token is a count only when it matches the token total
+    # exactly; otherwise every token is data (no silent truncation).
+    values = nums[1:] if nums[0] == len(nums) - 1 else nums
     return "\n".join(str(divisor_sum(x)) for x in values) + "\n"
 
 
 def main():
-    data = sys.stdin.buffer.read()
-    if data.strip():
-        sys.stdout.write(solve(data))
-        return
-    # Fallback for file-based grading: /input/<id>.in -> /output/<id>.out
+    # File-based grading first (/input/<id>.in -> /output/<id>.out) so a
+    # harness that provides files never blocks on an open empty stdin;
+    # exactly one source is processed.
     import glob
     import os
 
-    for path in sorted(glob.glob("/input/*.in")):
-        with open(path, "rb") as fh:
-            out = solve(fh.read())
-        name = os.path.basename(path)[:-3] + ".out"
-        os.makedirs("/output", exist_ok=True)
-        with open(os.path.join("/output", name), "w") as fh:
-            fh.write(out)
-        sys.stdout.write(out)
+    paths = sorted(glob.glob("/input/*.in"))
+    if paths:
+        for path in paths:
+            with open(path, "rb") as fh:
+                out = solve(fh.read())
+            name = os.path.basename(path)[:-3] + ".out"
+            os.makedirs("/output", exist_ok=True)
+            with open(os.path.join("/output", name), "w") as fh:
+                fh.write(out)
+            sys.stdout.write(out)
+        return
+    data = sys.stdin.buffer.read()
+    if data.strip():
+        sys.stdout.write(solve(data))
 
 
 if __name__ == "__main__":
